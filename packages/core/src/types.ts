@@ -10,6 +10,7 @@ import type {
   VaultFile,
 } from "@vaultdesk/schema";
 import type { GitSummary } from "./git.js";
+import type { ErrorCode } from "./errors.js";
 
 export type VaultFormat = "v1" | "v2";
 
@@ -240,6 +241,7 @@ export interface CheckResult {
   status: CheckStatus;
   currentCommit?: string;
   remoteCommit?: string;
+  errorCode?: ErrorCode;
   message?: string;
 }
 
@@ -265,6 +267,7 @@ export interface SourceDiff {
   upstreamPath: string;
   fromCommit?: string;
   toCommit: string;
+  upstreamChanged: boolean;
   files: DiffFile[];
   summary: { added: number; deleted: number; modified: number; binary: number };
   warnings: string[];

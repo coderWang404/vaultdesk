@@ -273,9 +273,10 @@ function isRemovedUpstream(error: unknown): boolean {
 async function pendingUpstreamSkills(
   snapshot: VaultSnapshot,
   source: SourceRecord,
+  checkedCommit?: string,
 ): Promise<PendingSkill[]> {
   if (source.shape === "standalone") return [];
-  const fetched = await fetchUpstream(source);
+  const fetched = await fetchUpstream(source, checkedCommit);
   if (source.shape === "plugin") {
     const inspected = inspectPlugin({
       root: resolvePluginUpstreamRoot(source, fetched.root),
@@ -659,6 +660,7 @@ async function updateOneSource(
     extraPaths?: string[];
     prepare?: (source: SourceRecord) => Promise<void>;
     commitMessage?: string;
+    expectedCommit?: string;
   } = {},
 ): Promise<AutoSyncSourceResult> {
   return withWriteLock(vaultPath, async () => {
@@ -688,6 +690,7 @@ async function updateOneSource(
       await control.prepare?.(source);
       const result = await updateSources(vaultPath, {
         names: [name],
+        expectedCommits: control.expectedCommit ? { [name]: control.expectedCommit } : undefined,
         commit: false,
         install: false,
         alreadyLocked: true,
@@ -830,8 +833,9 @@ export async function autoSyncVault(inputPath: string, options: AutoSyncOptions 
     }
     const check = byName.get(source.name);
     if (!check || check.status === "error" || check.status === "auth-failed") {
-      if (check?.status === "error") networkErrors += 1;
-      results.push({ name: source.name, status: "error", message: safeMessage(new VaultDeskError(check?.status === "auth-failed" ? "auth-failed" : "network", check?.message ?? "Source check failed.")) });
+      if (check?.errorCode === "network") networkErrors += 1;
+      const error = new VaultDeskError(check?.errorCode ?? "operation-failed", check?.message ?? "Source check failed.");
+      results.push({ name: source.name, status: isRemovedUpstream(error) ? "skipped" : "error", message: safeMessage(error) });
       continue;
     }
     if (check.status === "current") {
@@ -851,7 +855,7 @@ export async function autoSyncVault(inputPath: string, options: AutoSyncOptions 
       }
       let pendingSkills: string[] = [];
       try {
-        pendingSkills = (await pendingUpstreamSkills(snapshot, source)).map((entry) => entry.sourcePath);
+        pendingSkills = (await pendingUpstreamSkills(snapshot, source, check.remoteCommit)).map((entry) => entry.sourcePath);
       } catch (error) {
         results.push({ name: source.name, status: "error", message: safeMessage(error) });
         continue;
@@ -874,7 +878,7 @@ export async function autoSyncVault(inputPath: string, options: AutoSyncOptions 
       continue;
     }
     try {
-      const pendingSkills = (await pendingUpstreamSkills(snapshot, source)).map((entry) => entry.sourcePath);
+      const pendingSkills = (await pendingUpstreamSkills(snapshot, source, check.remoteCommit)).map((entry) => entry.sourcePath);
       if (source.shape === "plugin" && pendingSkills.length > 0) {
         results.push({
           name: source.name,
@@ -884,7 +888,7 @@ export async function autoSyncVault(inputPath: string, options: AutoSyncOptions 
         });
         continue;
       }
-      const updated = await updateOneSource(vaultPath, source.name, options, pendingSkills);
+      const updated = await updateOneSource(vaultPath, source.name, options, pendingSkills, { expectedCommit: check.remoteCommit });
       results.push(updated);
       if (updated.status === "push-failed") pendingBlocked = true;
     } catch (error) {

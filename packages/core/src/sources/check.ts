@@ -4,7 +4,8 @@ import { VaultDeskError } from "../errors.js";
 import { loadVault } from "../vault/model.js";
 import { recordCheck } from "../vault/state.js";
 import type { CheckReport, CheckResult } from "../types.js";
-import { remoteFor } from "./fetch.js";
+import { fetchUpstream, remoteFor } from "./fetch.js";
+import { upstreamContentChanged } from "./content.js";
 import { selectSources } from "./select.js";
 import { gitLsRemote } from "../git.js";
 
@@ -72,23 +73,29 @@ export async function checkSources(vaultPath: string, options: CheckOptions = {}
         origin: "github",
         status: resolved.error.code === "auth-failed" ? "auth-failed" : "error",
         currentCommit,
+        errorCode: resolved.error.code,
         message: resolved.error.message,
       });
       warnings.push(`${source.name}: ${resolved.error.message}`);
       continue;
     }
-    const remoteCommit = resolved.commit;
-    let status: CheckResult["status"];
-    if (!currentCommit) status = "not-downloaded";
-    else if (currentCommit === remoteCommit) status = "current";
-    else status = "update-available";
-    results.push({
-      name: source.name,
-      origin: "github",
-      status,
-      currentCommit,
-      remoteCommit,
-    });
+    const remoteCommit = resolved.commit!;
+    try {
+      let status: CheckResult["status"] = currentCommit ? "current" : "not-downloaded";
+      if (currentCommit && currentCommit !== remoteCommit) {
+        const upstream = await fetchUpstream(source, remoteCommit);
+        if (upstreamContentChanged(source, upstream.root, upstream.commit)) status = "update-available";
+      }
+      results.push({ name: source.name, origin: "github", status, currentCommit, remoteCommit });
+    } catch (error) {
+      const errorCode = error instanceof VaultDeskError ? error.code : "operation-failed";
+      const message = (error as Error).message;
+      results.push({
+        name: source.name, origin: "github", status: errorCode === "auth-failed" ? "auth-failed" : "error",
+        currentCommit, remoteCommit, errorCode, message,
+      });
+      warnings.push(`${source.name}: ${message}`);
+    }
   }
 
   const report: CheckReport = { checkedAt: nowIso(), results, warnings };

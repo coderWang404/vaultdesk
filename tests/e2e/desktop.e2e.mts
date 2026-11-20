@@ -314,6 +314,19 @@ async function githubFlow(suite: Suite): Promise<void> {
     const sourceRow = page.locator(".source-row").filter({ hasText: "alpha-repo" });
     await sourceRow.getByLabel("已是最新").waitFor();
 
+    advanceUpstreamRepo(workspace, "alpha-repo", (source) => {
+      fs.writeFileSync(path.join(source, "README.md"), "Repository notes only.\n");
+    });
+    await page.getByRole("button", { name: "检查", exact: true }).click();
+    await waitForText(page, "所有已检查来源都是最新", 60_000);
+    await sourceRow.getByLabel("已是最新").waitFor();
+    await sourceRow.locator(".row-menu summary").click();
+    await sourceRow.getByRole("button", { name: "查看上游差异" }).click();
+    const unrelatedDiff = await dialog(page);
+    await unrelatedDiff.getByText("上游仓库提交已前进，登记内容没有变化。").waitFor({ timeout: 60_000 });
+    await unrelatedDiff.locator(".modal-header").getByRole("button", { name: "关闭" }).click();
+    await unrelatedDiff.waitFor({ state: "hidden" });
+
     const updatedCommit = advanceUpstreamRepo(workspace, "alpha-repo", (source) => {
       writeSkill(path.join(source, "skills", "alpha"), "alpha", "Upstream alpha v2.", "UPSTREAM-V2 body.");
       fs.writeFileSync(path.join(source, "skills", "helper", "EXTRA.md"), "extra upstream file\n", "utf8");
@@ -2473,6 +2486,50 @@ async function presetInstall(suite: Suite): Promise<void> {
   console.log("      custom preset file, agent skill panel, verify preview/run, preset chip destination and sandboxed ~/ install OK");
 }
 
+async function googleAgentPresets(suite: Suite): Promise<void> {
+  const workspace = suite.workspace("google-agent-presets");
+  const vaultPath = path.join(workspace.root, "vault");
+  const userHome = path.join(workspace.root, "agent-home");
+  const shared = path.join(userHome, ".agents", "skills");
+  const antigravity = path.join(userHome, ".gemini", "config", "skills");
+  const fixture = path.join(workspace.root, "demo-skill");
+  fs.mkdirSync(userHome);
+  writeSkill(fixture, "demo-skill", "A skill to distribute to Google clients.");
+  equal(runCli(["vault", "init", vaultPath, "--git", "--yes"], { workspace }).status, 0, "created fixture Vault");
+  equal(runCli(["source", "add", fixture, "--vault", vaultPath, "--yes"], { workspace }).status, 0, "imported fixture skill");
+
+  const { page } = await suite.launch({
+    workspace,
+    initialVault: vaultPath,
+    extraEnv: { HOME: userHome, VAULTDESK_PRESETS_FILE: "", VAULTDESK_AGENTS_SKILLS_DIR: shared },
+  });
+  await openSkillsPane(page, "library");
+  for (const [label, fieldDest, installedDest, id] of [
+    ["Gemini CLI", "~/.agents/skills", shared, "gemini-cli"],
+    ["Google Antigravity", "~/.gemini/config/skills", antigravity, "antigravity"],
+  ] as const) {
+    await page.getByRole("button", { name: "分发到…", exact: true }).first().click();
+    const install = await dialog(page);
+    const newTarget = install.getByRole("radio", { name: /新建分发目标/ });
+    if (await newTarget.isVisible()) await newTarget.check();
+    const preset = install.getByRole("button", { name: label, exact: true });
+    await preset.click();
+    equal(await preset.getAttribute("aria-pressed"), "true", `${label} selected`);
+    equal(await install.getByLabel("分发目标目录").inputValue(), fieldDest, `${label} destination`);
+    await install.getByRole("button", { name: "预览计划" }).click();
+    const resolvedDest = path.join(fs.realpathSync(userHome), path.relative(userHome, installedDest));
+    await install.getByText(`${id} · ${resolvedDest}`, { exact: true }).waitFor();
+    assert(!fs.existsSync(installedDest), "preview leaves the target directory untouched");
+    await install.getByRole("button", { name: "确认分发", exact: true }).click();
+    await waitForText(page, "校验通过 ·");
+    await install.getByRole("button", { name: "完成", exact: true }).click();
+    await install.waitFor({ state: "hidden" });
+    assert(fs.existsSync(path.join(installedDest, "demo-skill", "SKILL.md")), `${label} skill present`);
+    const marker = await readJson<{ target_id: string }>(path.join(installedDest, "demo-skill", ".vault-managed"));
+    equal(marker.target_id, id, `${label} ownership marker`);
+  }
+}
+
 interface AxeViolation {
   id: string;
   impact: string | null;
@@ -2641,6 +2698,7 @@ async function rendererUxRegression(suite: Suite): Promise<void> {
           checked_at: checkedAt,
           status: "update-available",
           remote_commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          compared_commit: "3333333333333333333333333333333333333333",
         },
       },
       targets: {},
@@ -2879,6 +2937,7 @@ async function main(): Promise<void> {
   await run("pending skill adoption from activity", adoptPendingSkillFromActivity);
   await run("slow check, offline warning and journal recovery banner", slowOfflineAndRecovery);
   await run("custom tool preset installs under a sandboxed HOME", presetInstall);
+  await run("Google agent distribution presets under a sandboxed HOME", googleAgentPresets);
   await run("300-skill vault renders and searches in the desktop UI", desktopScale);
   await run("collapsible suite and collection groups, search and persistence", collapsibleSkillGroups);
   await run("axe accessibility audit, focus trap and focus restore", accessibilityAndKeyboard);

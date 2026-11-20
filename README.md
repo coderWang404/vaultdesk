@@ -171,6 +171,15 @@ vaultdesk target verify claude-code --vault "$VAULT"
 
 `~/src/my-skill` is a directory containing a `SKILL.md`. The `target install` command creates or reuses the target registered as `claude-code`; adjust the destination to the directory your agent reads.
 
+The desktop offers these user-level presets under **Skills → Distribute to…**. In the CLI, run `vaultdesk presets list` and select a preset with `target install --preset`. The command previews by default and writes with `--yes`. If one existing target resolves to the same directory, the preset reuses its ID and automatic sync setting.
+
+| Preset ID | Directory | Clients |
+| --- | --- | --- |
+| `gemini-cli` | `~/.agents/skills` | Gemini CLI, using VaultDesk’s shared skills directory |
+| `antigravity` | `~/.gemini/config/skills` | Google Antigravity App, IDE, and CLI |
+
+For example, `vaultdesk target install my-skill --skills-only --preset antigravity --vault "$VAULT"` previews distribution to Antigravity. Both clients read a project’s `.agents/skills` directory, which can be supplied with `--dest` for projects outside the Vault. Gemini CLI and Antigravity CLI also read `~/.gemini/skills`, while the Antigravity App uses its own global directory. Distribution manages skill files. Configure MCP in the respective clients. See the [Gemini CLI skill documentation](https://geminicli.com/docs/cli/using-agent-skills/) and [Antigravity skill documentation](https://antigravity.google/docs/skills/).
+
 The desktop keeps installation targets inside the **Skills** section under **Distribution targets**, rather than in global navigation. Targets are grouped by their actual destination directory, showing one agent/preset name and path with unique skill counts. Search agents, skills, sources, rule IDs or paths, filter rules that need attention or are paused, and collapse individual or all groups. **Reinstall** keeps a target's registered skills and destination fixed; **More → Add skills** selects only new skills for that target. Installing from a skill's details keeps that skill selected. These selections are stored as exact skill names, so a same-named collection cannot silently expand them. In the CLI, use `--skills-only` for the same behavior; omit it when intentionally installing a complete source. Reinstalling or adding skills preserves a target's paused automatic-sync setting.
 
 Open the desktop app and add the same vault with the `+` button. The app and CLI can work on the same vault, but only one desktop instance should hold a vault open at a time.

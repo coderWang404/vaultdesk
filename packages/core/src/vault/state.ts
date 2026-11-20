@@ -92,6 +92,7 @@ export function recordCheck(vaultPath: string, report: CheckReport): void {
       checked_at: report.checkedAt,
       status: result.status,
       ...(result.remoteCommit ? { remote_commit: result.remoteCommit } : {}),
+      compared_commit: result.currentCommit,
     };
     if (result.status === "error" || result.status === "auth-failed") {
       entry.error = result.message ?? "Check failed.";

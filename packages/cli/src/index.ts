@@ -95,6 +95,7 @@ const VALUE_FLAGS = new Set([
   "entrypoint",
   "dest",
   "id",
+  "preset",
   "repo",
   "ref",
   "path",
@@ -301,7 +302,7 @@ Commands:
   plugin target remove <id> --yes [--delete-files]
   build                            Preview or rebuild build/skills
   target list                      List install targets
-  target install <names...> --dest <dir> [--id id] [--skills-only]
+  target install <names...> (--preset <id> | --dest <dir> [--id id]) [--skills-only]
   target remove <id>               Unregister a target; optionally move files to backup
   target verify <id>               Verify files in place (no tool discovery claim)
   target restore <id> --backup <path> --name <skill>
@@ -563,6 +564,13 @@ function printDiff(diff: SourceDiff): string[] {
       `  ${dim(`${diff.summary.added} added · ${diff.summary.modified} modified · ${diff.summary.deleted} deleted · ${diff.summary.binary} binary`)}`,
   );
   lines.push(dim(`${(diff.fromCommit ?? "unpinned").slice(0, 12)} -> ${diff.toCommit.slice(0, 12)}`));
+  if (!diff.upstreamChanged && diff.files.length > 0) {
+    lines.push(yellow("Upstream content matches the lock. These differences are in the local working copy."));
+  } else if (!diff.upstreamChanged && diff.fromCommit !== diff.toCommit) {
+    lines.push(dim("The upstream revision changed. Registered content is unchanged."));
+  } else if (diff.upstreamChanged && diff.files.length === 0) {
+    lines.push(yellow("The working copy already matches upstream. The lock still records older content."));
+  }
   for (const warning of diff.warnings) lines.push(yellow(`warning: ${warning}`));
   for (const file of diff.files) {
     const marker =
@@ -1562,10 +1570,11 @@ async function dispatch(parsed: Parsed): Promise<CommandResult> {
         const names = rest;
         if (names.length === 0) throw new VaultDeskError("invalid-input", "target install requires at least one source or skill.");
         const dest = valueOf(options, "dest");
-        if (!dest) throw new VaultDeskError("invalid-input", "target install requires --dest.");
+        const preset = valueOf(options, "preset");
+        if (!dest && !preset) throw new VaultDeskError("invalid-input", "target install requires --dest or --preset.");
         const id = valueOf(options, "id");
         const dryRun = !parsed.yes || hasFlag(options, "dry-run");
-        const result = await installSkills(vaultPath, { names, dest, id, dryRun, skillsOnly: hasFlag(options, "skills-only") });
+        const result = await installSkills(vaultPath, { names, dest, id, preset, dryRun, skillsOnly: hasFlag(options, "skills-only") });
         return {
           data: result,
           warnings: result.plan.warnings,

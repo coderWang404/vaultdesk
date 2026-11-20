@@ -45,7 +45,7 @@ export function DiffModal({
       width="xwide"
       footer={
         <span className="modal-footnote">
-          {diff ? `上游 ${shortSha(diff.toCommit, 10)} · 锁定 ${shortSha(diff.fromCommit, 10)}` : "正在获取上游…"}
+          {diff ? `上游 ${shortSha(diff.toCommit, 10)} · 锁定 ${shortSha(diff.fromCommit, 10)}` : error ? null : "正在获取上游…"}
         </span>
       }
     >
@@ -59,61 +59,70 @@ export function DiffModal({
           <p>正在抓取上游到缓存并比较文件…</p>
         </div>
       ) : diff.files.length === 0 ? (
-        <Callout tone="ok" title="没有文件差异">
-          <p>与上游 {shortSha(diff.toCommit, 10)} 一致。</p>
+        <Callout tone={diff.upstreamChanged ? "warn" : "ok"} title="没有文件差异">
+          <p>{diff.upstreamChanged
+            ? "工作副本已与上游一致，锁定版本仍待更新。"
+            : diff.fromCommit === diff.toCommit
+              ? `与上游 ${shortSha(diff.toCommit, 10)} 一致。`
+              : "上游仓库提交已前进，登记内容没有变化。"}</p>
         </Callout>
       ) : (
-        <div className="diff-layout">
-          <div className="diff-files">
-            <div className="diff-summary">
-              <StatusPill tone="ok">+{diff.summary.added}</StatusPill>
-              <StatusPill tone="warn">~{diff.summary.modified}</StatusPill>
-              <StatusPill tone="danger">−{diff.summary.deleted}</StatusPill>
-              {diff.summary.binary > 0 ? <StatusPill tone="muted">{diff.summary.binary} 二进制</StatusPill> : null}
+        <>
+          {!diff.upstreamChanged ? <Callout tone="warn" title="工作副本有本地差异">
+            <p>上游登记内容与锁定版本一致。以下文件差异来自本地工作副本。</p>
+          </Callout> : null}
+          <div className="diff-layout">
+            <div className="diff-files">
+              <div className="diff-summary">
+                <StatusPill tone="ok">+{diff.summary.added}</StatusPill>
+                <StatusPill tone="warn">~{diff.summary.modified}</StatusPill>
+                <StatusPill tone="danger">−{diff.summary.deleted}</StatusPill>
+                {diff.summary.binary > 0 ? <StatusPill tone="muted">{diff.summary.binary} 二进制</StatusPill> : null}
+              </div>
+              {diff.files.map((entry) => (
+                <button
+                  key={entry.path}
+                  className={`diff-file ${entry.path === selected ? "is-active" : ""}`}
+                  onClick={() => setSelected(entry.path)}
+                >
+                  <FileGlyph file={entry} />
+                  <span className="diff-file-path">{entry.path}</span>
+                  <span className={`diff-file-status status-${entry.status}`}>{diffStatusLabel(entry.status)}</span>
+                </button>
+              ))}
+              {diff.warnings.map((warning) => (
+                <p className="diff-warning" key={warning}>
+                  {warning}
+                </p>
+              ))}
             </div>
-            {diff.files.map((entry) => (
-              <button
-                key={entry.path}
-                className={`diff-file ${entry.path === selected ? "is-active" : ""}`}
-                onClick={() => setSelected(entry.path)}
-              >
-                <FileGlyph file={entry} />
-                <span className="diff-file-path">{entry.path}</span>
-                <span className={`diff-file-status status-${entry.status}`}>{diffStatusLabel(entry.status)}</span>
-              </button>
-            ))}
-            {diff.warnings.map((warning) => (
-              <p className="diff-warning" key={warning}>
-                {warning}
-              </p>
-            ))}
-          </div>
-          <div className="diff-viewer">
-            {file ? (
-              <>
-                <div className="diff-viewer-head">
-                  <span className="mono">{file.path}</span>
-                  <span className="muted-small">
-                    {file.binary ? "二进制文件" : `${file.bytesBefore} → ${file.bytesAfter} bytes`}
-                  </span>
-                </div>
-                {file.binary ? (
-                  <Callout tone="info">
-                    <p>二进制文件仅显示大小变化。</p>
-                  </Callout>
-                ) : file.truncated ? (
-                  <Callout tone="warn">
-                    <p>文件过大，未生成补丁。</p>
-                  </Callout>
-                ) : (
-                  <PatchView patch={file.patch} />
-                )}
+            <div className="diff-viewer">
+              {file ? (
+                <>
+                  <div className="diff-viewer-head">
+                    <span className="mono">{file.path}</span>
+                    <span className="muted-small">
+                      {file.binary ? "二进制文件" : `${file.bytesBefore} → ${file.bytesAfter} bytes`}
+                    </span>
+                  </div>
+                  {file.binary ? (
+                    <Callout tone="info">
+                      <p>二进制文件仅显示大小变化。</p>
+                    </Callout>
+                  ) : file.truncated ? (
+                    <Callout tone="warn">
+                      <p>文件过大，未生成补丁。</p>
+                    </Callout>
+                  ) : (
+                    <PatchView patch={file.patch} />
+                  )}
               </>
             ) : (
               <div className="patch-empty">选择一个文件</div>
             )}
           </div>
         </div>
+        </>
       )}
     </Modal>
   );

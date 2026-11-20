@@ -7,6 +7,7 @@ import { loadVault } from "../vault/model.js";
 import type { DiffFile, SourceDiff, SourceRecord, VaultSnapshot } from "../types.js";
 import { findSource } from "./select.js";
 import { fetchUpstream } from "./fetch.js";
+import { resolveUpstreamSkillRoot, upstreamContentChanged } from "./content.js";
 import { resolvePluginUpstreamRoot } from "../plugins/upstream.js";
 
 const MAX_PATCH_BYTES = 400_000;
@@ -106,15 +107,7 @@ function compareSkill(
   upstreamRoot: string,
   onlySkill: boolean,
 ): DiffFile[] {
-  if (!skill.sourcePath) {
-    throw new VaultDeskError("source-not-found", `Skill ${skill.name} has no source_path`);
-  }
-  const upstreamPath = path.join(upstreamRoot, skill.sourcePath);
-  if (!isDirectory(upstreamPath)) {
-    throw new VaultDeskError("upstream-not-found", `Upstream path not found for ${skill.name}: ${skill.sourcePath}`, {
-      details: { source: source.name, sourcePath: skill.sourcePath },
-    });
-  }
+  const upstreamPath = resolveUpstreamSkillRoot(source, skill, upstreamRoot);
   if (!isDirectory(skill.workingPath)) {
     throw new VaultDeskError("source-not-found", `Working copy not found for ${skill.name}: ${skill.workingPath}`);
   }
@@ -131,7 +124,7 @@ export async function diffSourceRecord(
   const files: DiffFile[] = [];
   if (source.shape === "plugin") {
     const beforeRoot =
-      source.vendorRoot && isDirectory(source.vendorRoot) ? source.vendorRoot : source.workingPath;
+      isDirectory(source.workingPath) ? source.workingPath : source.vendorRoot ?? source.workingPath;
     if (!isDirectory(beforeRoot)) {
       throw new VaultDeskError("source-not-found", `Plugin copy not found for ${source.name}: ${beforeRoot}`);
     }
@@ -155,6 +148,7 @@ export async function diffSourceRecord(
     upstreamPath,
     fromCommit: source.locked?.commit,
     toCommit: commit,
+    upstreamChanged: upstreamContentChanged(source, fetchedRoot, commit),
     files,
     summary,
     warnings,

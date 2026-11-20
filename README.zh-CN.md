@@ -171,6 +171,15 @@ vaultdesk target verify claude-code --vault "$VAULT"
 
 `~/src/my-skill` 是包含 `SKILL.md` 的目录。`target install` 会创建或复用名为 `claude-code` 的目标，把 `--dest` 换成你的 agent 实际读取的目录即可。
 
+桌面端在 **技能 → 分发到… → 快捷预设** 中提供以下用户级目标。CLI 可用 `vaultdesk presets list` 查看目标，在 `target install` 中使用 `--preset` 选择。命令默认预览，加 `--yes` 后写入。同一实际目录已有一条规则时，会沿用它的 ID 和自动同步设置。
+
+| 预设 ID | 目录 | 可读取该目录的客户端 |
+| --- | --- | --- |
+| `gemini-cli` | `~/.agents/skills` | Gemini CLI，复用 VaultDesk 的共享技能目录 |
+| `antigravity` | `~/.gemini/config/skills` | Google Antigravity 桌面应用、IDE 和 CLI |
+
+例如，`vaultdesk target install my-skill --skills-only --preset antigravity --vault "$VAULT"` 会预览 Antigravity 分发。两个客户端也都读取项目里的 `.agents/skills`，可用 `--dest` 指定 Vault 外的项目目录。Gemini CLI 与 Antigravity CLI 还都支持 `~/.gemini/skills`，但 Antigravity 桌面应用需要自己的全局目录。分发只管理技能文件，MCP 仍由客户端分别配置。参见 [Gemini CLI 技能文档](https://geminicli.com/docs/cli/using-agent-skills/) 和 [Antigravity 技能文档](https://antigravity.google/docs/skills/)。
+
 桌面端把安装目标收在“技能”模块的“分发目标”区域内，不再占用全局导航。目标按实际目录分组，集中展示 agent 名称、路径和去重后的技能数；支持搜索 agent、技能、来源、规则 ID 或目录，以及“需要处理 / 已暂停”筛选和分组折叠。目标行点击“重新安装”，会固定该目标的目录与已登记技能；“更多 → 添加技能”只选择新增项。从技能详情安装时，只带入当前技能。界面选择保存为精确技能名单，同名来源不会将它扩大成整个集合。CLI 使用 `--skills-only` 获得相同行为；有意安装整个来源时可省略。重新安装或添加技能都会保留目标已暂停的自动同步设置。
 
 打开桌面应用，用 `+` 按钮添加同一个 vault。应用和 CLI 可以操作同一个 vault，但同一时间只应有一个桌面实例打开它。

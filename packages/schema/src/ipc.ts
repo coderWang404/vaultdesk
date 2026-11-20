@@ -35,6 +35,7 @@ export const ipcCommands = {
   "source.update": z.object({
     vaultPath,
     names,
+    expectedCommits: z.record(z.string().regex(/^[0-9a-f]{40,64}$/)).optional(),
     commit: z.boolean().default(false),
     install: z.boolean().default(false),
     force: z.boolean().default(false),
@@ -93,8 +94,9 @@ export const ipcCommands = {
     vaultPath,
     names: z.array(slugSchema).min(1),
     skillsOnly: z.boolean().default(false),
-    dest: vaultPath,
+    dest: vaultPath.optional(),
     id: z.string().min(1).optional(),
+    preset: z.string().min(1).optional(),
     dryRun: z.boolean().default(false),
     confirm: z.boolean().default(false),
   }),

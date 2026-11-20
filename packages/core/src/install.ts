@@ -13,17 +13,22 @@ import { withWriteLock } from "./vault/lockfile.js";
 import { Journal } from "./journal.js";
 import { recordTargetInstalled, writeState, readState } from "./vault/state.js";
 import { forgetManagedTargetLinks, managedAgentsSkillsRoot, managedSkillLink } from "./distribution.js";
+import { presetById } from "./presets.js";
 
 const MARKER = ".vault-managed";
 
-export interface InstallOptions {
+interface InstallSelection {
   names: string[];
   skillsOnly?: boolean;
-  dest: string;
+  dest?: string;
   id?: string;
+  preset?: string;
+  backupRoot?: string;
+}
+
+export interface InstallOptions extends InstallSelection {
   dryRun?: boolean;
   register?: boolean;
-  backupRoot?: string;
   retention?: number;
   rebuild?: boolean;
   alreadyLocked?: boolean;
@@ -87,7 +92,12 @@ function resolveSkills(snapshot: VaultSnapshot, names: string[], skillsOnly = fa
 
 function slotState(slotPath: string, vaultPath: string, targetId: string): { state: InstallSlotPlan["state"]; linkTarget?: string } {
   if (!exists(slotPath) && !isSymlink(slotPath)) return { state: "create" };
-  if (isSymlink(slotPath)) return { state: "symlink", linkTarget: fs.readlinkSync(slotPath) };
+  if (isSymlink(slotPath)) {
+    if (fs.existsSync(path.join(slotPath, MARKER)) && !managedSkillLink(vaultPath, targetId, path.basename(slotPath), slotPath)) {
+      throw new VaultDeskError("conflict", `Refusing to replace a symlink to a managed skill without ownership of the link: ${slotPath}`);
+    }
+    return { state: "symlink", linkTarget: fs.readlinkSync(slotPath) };
+  }
   if (fs.statSync(slotPath).isDirectory() && fs.existsSync(path.join(slotPath, MARKER))) {
     try {
       const marker = JSON.parse(fs.readFileSync(path.join(slotPath, MARKER), "utf8")) as { vault?: string; target_id?: string; skill?: string };
@@ -167,13 +177,41 @@ function validateDest(vaultPath: string, dest: string): string {
   return expanded;
 }
 
+function resolveInstallTarget(snapshot: VaultSnapshot, input: InstallSelection): { dest: string; targetId: string; configuredDest: string } {
+  if (!input.preset) {
+    if (!input.dest) throw new VaultDeskError("invalid-input", "Install requires a destination or preset.");
+    return {
+      dest: validateDest(snapshot.path, input.dest),
+      targetId: input.id || `target:${input.names.join("+")}`,
+      configuredDest: input.dest,
+    };
+  }
+  if (input.dest || input.id) {
+    throw new VaultDeskError("invalid-input", "Use a preset or specify a destination and target ID separately.");
+  }
+  const preset = presetById(input.preset);
+  if (!preset) throw new VaultDeskError("invalid-input", `Unknown preset: ${input.preset}`);
+  const dest = validateDest(snapshot.path, preset.dest);
+  const matches = snapshot.targets.filter((target) => target.expandedDest === dest);
+  if (matches.length > 1) {
+    throw new VaultDeskError("conflict", `Multiple targets already point at ${dest}: ${matches.map((target) => target.id).join(", ")}. Select an existing target by ID.`);
+  }
+  return { dest, targetId: matches[0]?.id ?? preset.id, configuredDest: matches[0]?.dest ?? preset.dest };
+}
+
 export function planInstall(
   snapshot: VaultSnapshot,
-  input: { names: string[]; skillsOnly?: boolean; dest: string; id?: string; backupRoot?: string },
+  input: InstallSelection,
+): InstallPlan {
+  return planInstallAtTarget(snapshot, input, resolveInstallTarget(snapshot, input));
+}
+
+function planInstallAtTarget(
+  snapshot: VaultSnapshot,
+  input: InstallSelection,
+  { dest, targetId }: ReturnType<typeof resolveInstallTarget>,
 ): InstallPlan {
   const vaultPath = snapshot.path;
-  const dest = validateDest(vaultPath, input.dest);
-  const targetId = input.id || `target:${input.names.join("+")}`;
   const existingTarget = snapshot.targets.find((target) => target.id === targetId);
   if (existingTarget && canonicalPath(expandHome(existingTarget.dest)) !== dest) {
     throw new VaultDeskError("conflict", `Target ${targetId} already points at ${existingTarget.dest}`);
@@ -309,7 +347,8 @@ export async function installSkills(inputPath: string, options: InstallOptions):
     ]);
     try {
       const fresh = await openVault(vaultPath);
-      const freshPlan = planInstall(fresh, options);
+      const target = resolveInstallTarget(fresh, options);
+      const freshPlan = planInstallAtTarget(fresh, options, target);
       let buildHashes: Record<string, string>;
       if (options.rebuild === false) {
         buildHashes = {};
@@ -366,7 +405,7 @@ export async function installSkills(inputPath: string, options: InstallOptions):
 
       if (options.register !== false) {
         journal.start("register");
-        ensureRegistered(fresh, freshPlan.targetId, options.dest, options.names, options.skillsOnly);
+        ensureRegistered(fresh, freshPlan.targetId, target.configuredDest, options.names, options.skillsOnly);
         journal.done("register", freshPlan.targetId);
       } else {
         journal.skipped("register");

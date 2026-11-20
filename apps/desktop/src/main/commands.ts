@@ -110,10 +110,11 @@ const handlers: { [K in IpcCommand]: Handler<K> } = {
   },
   "source.diff": ({ vaultPath, name }) => sourceDiff(vaultPath, name),
   "source.updatePreview": ({ vaultPath, names }) => previewUpdate(vaultPath, names),
-  "source.update": async ({ vaultPath, names, commit, install, force, message }) => {
+  "source.update": async ({ vaultPath, names, expectedCommits, commit, install, force, message }) => {
     const settings = readSettings();
     return updateSources(vaultPath, {
       names,
+      expectedCommits,
       commit,
       install,
       force,
@@ -164,13 +165,14 @@ const handlers: { [K in IpcCommand]: Handler<K> } = {
 
   "build.run": ({ vaultPath }) => buildVault(vaultPath),
   "target.list": async ({ vaultPath }) => (await openVault(vaultPath)).targets,
-  "target.install": async ({ vaultPath, names, skillsOnly, dest, id, dryRun, confirm }) => {
+  "target.install": async ({ vaultPath, names, skillsOnly, dest, id, preset, dryRun, confirm }) => {
     const settings = readSettings();
     return installSkills(vaultPath, {
       names,
       skillsOnly,
       dest,
       id,
+      preset,
       dryRun: dryRun || !confirm,
       backupRoot: settings.backupRoot,
       retention: settings.backupRetention,

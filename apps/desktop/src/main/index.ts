@@ -282,12 +282,12 @@ app.on("web-contents-created", (_event, contents) => {
 
 app.whenReady().then(() => {
   if (isBackgroundWorker) {
-    // The LaunchAgent is headless and should not add a second Dock presence.
-    app.dock?.hide();
+    if (process.platform === "darwin") app.setActivationPolicy("accessory");
     // LaunchServices may send a normal Finder/Dock reopen to this process
     // because it belongs to the same bundle as the GUI. Start a GUI process
     // directly; opening via LaunchServices would route back to this worker.
     app.on("activate", () => {
+      if (process.platform === "darwin") app.setActivationPolicy("accessory");
       const now = Date.now();
       if (now - lastWorkerReopenAt < 750) return;
       lastWorkerReopenAt = now;
@@ -300,6 +300,8 @@ app.whenReady().then(() => {
     return;
   }
 
+  // The packaged bundle starts as an agent. Only the GUI claims a Dock icon.
+  if (process.platform === "darwin" && app.isPackaged) app.setActivationPolicy("regular");
   installCsp();
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => {
     callback(false);

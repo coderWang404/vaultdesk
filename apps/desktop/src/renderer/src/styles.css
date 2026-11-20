@@ -3898,6 +3898,12 @@ kbd {
   background: var(--paper-raised);
 }
 
+.preset-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+}
+
 .install-skill-picker {
   border: 1px solid var(--line);
   border-radius: 9px;

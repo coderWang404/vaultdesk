@@ -67,6 +67,7 @@ export function UpdateModal({
       const result = await call<UpdateResult>("source.update", {
         vaultPath: vault.path,
         names,
+        expectedCommits: Object.fromEntries(preview.changes.map((entry) => [entry.name, entry.commit])),
         commit,
         install,
         force,
@@ -143,7 +144,7 @@ export function UpdateModal({
           <Callout tone="ok" title="没有可应用的更新">
             <p>{!source && vault.sources.some((entry) => entry.origin === "github" && entry.updateMode === "frozen")
               ? "已跳过暂停的来源；其余来源没有可应用的更新。"
-              : "所选来源的上游提交与工作副本一致。"}</p>
+              : "所选来源的登记内容与已锁定版本一致。"}</p>
           </Callout>
         ) : (
           <>
@@ -204,7 +205,9 @@ export function UpdateModal({
                     <PatchView patch={file.patch} />
                   </>
                 ) : (
-                  <div className="patch-empty">选择文件查看差异。</div>
+                  <div className="patch-empty">{change?.diff.files.length === 0
+                    ? "工作副本已经包含上游文件，应用后会登记新版本。"
+                    : "选择文件查看差异。"}</div>
                 )}
               </div>
             </div>

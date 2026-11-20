@@ -1,5 +1,6 @@
+import fs from "node:fs";
 import path from "node:path";
-import { ensureDir, exists, isDirectory, movePath, removePath, sha256, writeJsonAtomic } from "../fsx.js";
+import { ensureDir, isDirectory, removePath, sha256, writeJsonAtomic } from "../fsx.js";
 import { VaultDeskError } from "../errors.js";
 import { git, gitLsRemote, gitWithGitHubFallback } from "../git.js";
 import type { SourceRecord } from "../types.js";
@@ -65,14 +66,14 @@ async function cloneInto(source: SourceRecord, remote: string, temp: string): Pr
   throw lastError ?? new VaultDeskError("git-failed", "Could not clone source repository.");
 }
 
-export async function fetchUpstream(source: SourceRecord): Promise<FetchResult> {
+export async function fetchUpstream(source: SourceRecord, checkedCommit?: string): Promise<FetchResult> {
   if (source.origin !== "github") {
     throw new VaultDeskError("unsupported", `Source ${source.name} is local and has no upstream`);
   }
   const remote = remoteFor(source);
   const base = cacheBaseFor(source);
   ensureDir(base);
-  const commit = await gitLsRemote(remote, source.ref, base);
+  const commit = checkedCommit ?? await gitLsRemote(remote, source.ref, base);
   // A sparse checkout is only complete for the paths requested by this source.
   // Other sources at the same commit may need different paths.
   const sourcePaths = [
@@ -84,41 +85,56 @@ export async function fetchUpstream(source: SourceRecord): Promise<FetchResult> 
   ].sort();
   const fullTree = sourcePaths.length === 0 || sourcePaths.some((value) => value === "." || value === "./");
   const checkoutKey = fullTree ? "full" : sha256(JSON.stringify(sourcePaths)).slice(0, 16);
-  const cacheDir = path.join(base, commit, checkoutKey);
-  const repoDir = path.join(cacheDir, "repo");
-  const metaFile = path.join(cacheDir, "meta.json");
-
-  if (isDirectory(repoDir) && exists(metaFile)) {
-    return { commit, remote, root: repoDir, cached: true };
-  }
-
-  ensureDir(base);
-  const temp = path.join(base, `.tmp-${process.pid}-${Date.now()}`);
-  removePath(temp);
-  await cloneInto(source, remote, temp);
-
-  const resolved = (await git(["rev-parse", "HEAD"], temp, { allowFailure: true, timeoutMs: 10_000 })).stdout.trim();
-  if (fullTree) {
-    await git(["sparse-checkout", "disable"], temp, { allowFailure: true });
-  } else {
-    const sparse = await git(["sparse-checkout", "set", ...sourcePaths], temp, { allowFailure: true });
-    if (sparse.code !== 0) {
-      await git(["sparse-checkout", "disable"], temp, { allowFailure: true });
+  const cacheDir = (revision: string) => path.join(base, revision, checkoutKey);
+  const cached = (revision: string): boolean => {
+    const dir = cacheDir(revision);
+    try {
+      return isDirectory(path.join(dir, "repo")) &&
+        JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8")).commit === revision;
+    } catch {
+      return false;
     }
+  };
+  if (cached(commit)) {
+    return { commit, remote, root: path.join(cacheDir(commit), "repo"), cached: true };
   }
 
-  removePath(cacheDir);
-  ensureDir(cacheDir);
-  movePath(temp, repoDir);
-  writeJsonAtomic(metaFile, {
-    repo: source.repo,
-    remote,
-    ref: source.ref,
-    commit: resolved || commit,
-    source_paths: sourcePaths,
-    fetched_at: new Date().toISOString(),
-  });
-  return { commit: resolved || commit, remote, root: repoDir, cached: false };
+  // Publish the checkout and its metadata together, and key them by the
+  // actual revision. The branch can move between ls-remote and clone.
+  const temp = fs.mkdtempSync(path.join(base, ".tmp-"));
+  const checkout = path.join(temp, "repo");
+  try {
+    await cloneInto(source, remote, checkout);
+    const resolved = (await git(["rev-parse", "HEAD"], checkout, { timeoutMs: 10_000 })).stdout.trim();
+    if (checkedCommit && resolved !== checkedCommit) {
+      throw new VaultDeskError("conflict", `Upstream moved while checking ${source.name}. Run the check again.`);
+    }
+    if (fullTree) {
+      await git(["sparse-checkout", "disable"], checkout);
+    } else {
+      const sparse = await git(["sparse-checkout", "set", "--", ...sourcePaths], checkout, { allowFailure: true });
+      if (sparse.code !== 0) await git(["sparse-checkout", "disable"], checkout);
+    }
+    writeJsonAtomic(path.join(temp, "meta.json"), {
+      repo: source.repo,
+      ref: source.ref,
+      commit: resolved,
+      source_paths: sourcePaths,
+      fetched_at: new Date().toISOString(),
+    });
+    const destination = cacheDir(resolved);
+    ensureDir(path.dirname(destination));
+    // Retire an incomplete or mislabelled checkout written by an older app.
+    if (isDirectory(destination) && !cached(resolved)) removePath(destination);
+    try {
+      fs.renameSync(temp, destination);
+    } catch (error) {
+      if (!cached(resolved)) throw error;
+    }
+    return { commit: resolved, remote, root: path.join(destination, "repo"), cached: false };
+  } finally {
+    removePath(temp);
+  }
 }
 
 export async function fetchAll(sources: SourceRecord[]): Promise<FetchedSource[]> {

@@ -21,9 +21,7 @@ export interface PresetVerifyResult {
   durationMs: number;
 }
 
-// Candidate discovery locations only. None of these are treated as verified by
-// VaultDesk; the desktop UI labels them as unverified until a user checks the
-// tool's current documentation and records it.
+// A documented destination is not proof of skill discovery on this machine.
 const CANDIDATES: ToolPreset[] = [
   {
     id: "shared-agents",
@@ -57,6 +55,28 @@ const CANDIDATES: ToolPreset[] = [
     verification_required: true,
     verify_command: null,
     notes: "候选目录。安装前对照已安装的 Codex 版本核实。",
+  },
+  {
+    id: "gemini-cli",
+    label: "Gemini CLI",
+    dest: "~/.agents/skills",
+    verified_at: null,
+    verified_version: null,
+    docs_url: "https://geminicli.com/docs/cli/using-agent-skills/",
+    verification_required: true,
+    verify_command: null,
+    notes: "使用 VaultDesk 的用户级共享技能目录。Gemini CLI 也读取独立的 ~/.gemini/skills。",
+  },
+  {
+    id: "antigravity",
+    label: "Google Antigravity",
+    dest: "~/.gemini/config/skills",
+    verified_at: null,
+    verified_version: null,
+    docs_url: "https://antigravity.google/docs/skills/",
+    verification_required: true,
+    verify_command: null,
+    notes: "用户级目录，供 Antigravity 桌面应用、IDE 和 CLI 读取。",
   },
   {
     id: "qoder",

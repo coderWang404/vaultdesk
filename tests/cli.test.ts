@@ -122,6 +122,55 @@ describe("CLI contract", () => {
     expect(fs.existsSync(path.join(vaultPath, "build", "skills"))).toBe(true);
   });
 
+  it("reuses the shared Gemini target and verifies managed Antigravity distribution", () => {
+    const vaultPath = copyFixture("v2-basic");
+    const secondVault = copyFixture("v2-basic");
+    const userHome = fs.realpathSync(tempDir("google-agent-presets"));
+    const shared = path.join(userHome, ".agents", "skills");
+    const antigravity = path.join(userHome, ".gemini", "config", "skills");
+    const alias = path.join(userHome, "shared-alias");
+    const configPath = path.join(vaultPath, "vault.yml");
+    fs.mkdirSync(shared, { recursive: true });
+    fs.symlinkSync(shared, alias, "dir");
+    const config = fs.readFileSync(configPath, "utf8")
+      .replace("~/.vaultdesk-fixtures/v2-agents", alias)
+      .replace("      - gh-standalone\n      - gh-pack\n", "")
+      .replace("install_after_update: true", "install_after_update: false");
+    fs.writeFileSync(configPath, config);
+    const env = { HOME: userHome, VAULTDESK_PRESETS_FILE: "", VAULTDESK_AGENTS_SKILLS_DIR: shared };
+    const run = (...args: string[]): CliResult => runCli(["--json", "--vault", vaultPath, ...args], env);
+    const install = (preset: string, ...args: string[]): CliResult =>
+      run("target", "install", "local-notes", "--skills-only", "--preset", preset, ...args);
+
+    const gemini = install("gemini-cli");
+    expect(gemini.json?.data).toMatchObject({ dest: shared, targetId: "fixture-agents", installed: 0 });
+    expect(fs.readdirSync(shared)).toEqual([]);
+    expect(install("gemini-cli", "--yes").json?.data).toMatchObject({ targetId: "fixture-agents", installed: 1 });
+    expect(install("shared-agents").json?.data).toMatchObject({ targetId: "fixture-agents", dest: shared });
+
+    const preview = install("antigravity");
+    expect(preview.json?.data).toMatchObject({ dest: antigravity, targetId: "antigravity", installed: 0 });
+    expect(fs.existsSync(antigravity)).toBe(false);
+    expect(install("antigravity", "--yes").json?.data).toMatchObject({ installed: 1, verification: { filesInPlace: true } });
+    expect(run("source", "distribute", "local-notes", "--yes").status).toBe(0);
+    const linked = path.join(antigravity, "local-notes");
+    expect(fs.realpathSync(linked)).toBe(path.join(shared, "local-notes"));
+    for (const target of ["fixture-agents", "antigravity"]) {
+      expect(run("target", "verify", target).json?.data).toMatchObject({ filesInPlace: true });
+    }
+    expect(run("target", "list").json?.data).toEqual([
+      expect.objectContaining({ id: "antigravity", dest: "~/.gemini/config/skills", installAfterUpdate: true }),
+      expect.objectContaining({ id: "fixture-agents", dest: alias, installAfterUpdate: false }),
+    ]);
+
+    for (const preset of ["gemini-cli", "antigravity"]) {
+      const conflict = runCli(["--json", "--vault", secondVault, "target", "install", "local-notes", "--preset", preset, "--yes"], env);
+      expect(conflict.json?.errors[0]?.code).toBe("conflict");
+    }
+    expect(fs.lstatSync(linked).isSymbolicLink()).toBe(true);
+    expect(install("antigravity", "--dest", shared).json?.errors[0]?.code).toBe("invalid-input");
+  });
+
   it("uses stable exit codes and error envelopes", () => {
     const vaultPath = copyFixture("v1-basic");
 

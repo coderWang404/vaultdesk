@@ -199,12 +199,16 @@ function deriveStatus(
   lockedCommit: string | undefined,
   remoteCommit: string | undefined,
   persistedStatus: CheckStatus | undefined,
+  comparedCommit?: string,
 ): CheckStatus {
   if (origin === "local") return "local";
   if (persistedStatus === "error" || persistedStatus === "auth-failed") return persistedStatus;
   if (!lockedCommit) return "not-downloaded";
   if (!remoteCommit) return "unknown";
-  return lockedCommit === remoteCommit ? "current" : "update-available";
+  if (lockedCommit === remoteCommit) return "current";
+  // Older state only compared repository commits and cannot attest to content changes.
+  if (comparedCommit !== lockedCommit) return "unknown";
+  return persistedStatus === "current" || persistedStatus === "update-available" ? persistedStatus : "unknown";
 }
 
 function makePluginRecord(input: {
@@ -356,7 +360,7 @@ async function loadV2(vaultPath: string): Promise<{
         const locked = lock?.sources[name];
         const sourceState = state?.sources[name];
         const remoteCommit = sourceState?.remote_commit;
-        const status = deriveStatus(origin, locked?.commit, remoteCommit, sourceState?.status);
+        const status = deriveStatus(origin, locked?.commit, remoteCommit, sourceState?.status, sourceState?.compared_commit);
         plugins.push(
           makePluginRecord({
             vaultPath,
@@ -438,7 +442,7 @@ async function loadV2(vaultPath: string): Promise<{
     const lastChecked = sourceState?.checked_at;
     const remoteCommit = sourceState?.remote_commit;
     if (source.shape === "plugin") {
-      const status = deriveStatus(source.origin, locked?.commit, remoteCommit, sourceState?.status);
+      const status = deriveStatus(source.origin, locked?.commit, remoteCommit, sourceState?.status, sourceState?.compared_commit);
       const plugin = makePluginRecord({
         vaultPath,
         name: source.name,
@@ -540,7 +544,7 @@ async function loadV2(vaultPath: string): Promise<{
       lastAppliedAt: sourceState?.applied_at ?? state?.last_applied_at,
       remoteCommit,
       lastError: sourceState?.error,
-      status: deriveStatus(source.origin, locked?.commit, remoteCommit, sourceState?.status),
+      status: deriveStatus(source.origin, locked?.commit, remoteCommit, sourceState?.status, sourceState?.compared_commit),
     });
   }
 

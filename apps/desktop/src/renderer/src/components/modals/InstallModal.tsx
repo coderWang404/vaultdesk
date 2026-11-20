@@ -64,6 +64,7 @@ function InstallModalContent({
   const [dest, setDest] = useState(target?.dest ?? "~/.agents/skills");
   const [id, setId] = useState(target?.id ?? uniqueTargetId(vault.targets));
   const [destinationChoice, setDestinationChoice] = useState(intent.mode === "skills" && vault.targets.length > 0 ? "" : "new");
+  const [selectedPreset, setSelectedPreset] = useState<ToolPreset | null>(null);
   const [plan, setPlan] = useState<InstallPlan | null>(null);
   const [result, setResult] = useState<InstallResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +84,7 @@ function InstallModalContent({
   const canSubmit = vault.format === "v2" && validScope && destinationReady;
   const title = intent.mode === "reinstall" ? `重新分发到 ${intent.targetId}` : intent.mode === "add" ? `向 ${intent.targetId} 追加技能` : intent.mode === "skills" ? names.length === 1 ? `分发 ${names[0]}` : `分发 ${names.length} 个技能` : "分发技能";
   const actionLabel = intent.mode === "reinstall" ? "确认重新分发" : intent.mode === "add" ? "确认追加" : chosenTarget ? "确认分发到目标" : "确认分发";
+  const installTarget = selectedPreset ? { preset: selectedPreset.id } : { dest, ...(id.trim() ? { id: id.trim() } : {}) };
   function close(): void {
     if (busy) return;
     if (result) onDone(`已${intent.mode === "reinstall" ? "重新分发" : "分发"} ${result.installed} 个技能到 ${result.targetId}`);
@@ -131,16 +133,9 @@ function InstallModalContent({
 
   function applyPreset(preset: ToolPreset): void {
     resetPreview();
-    const existing = vault.targets.find((entry) => entry.dest === preset.dest);
-    setDestinationChoice(existing?.id ?? "new");
+    setSelectedPreset(preset);
     setDest(preset.dest);
-    if (existing) {
-      setId(existing.id);
-    } else {
-      const guess = preset.dest.split("/").filter(Boolean).at(-2) ?? preset.id;
-      const base = `${guess}-skills`.replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
-      setId(uniqueTargetId(vault.targets, base));
-    }
+    setId(vault.targets.find((entry) => entry.dest === preset.dest)?.id ?? preset.id);
   }
 
   async function preview(): Promise<void> {
@@ -152,8 +147,7 @@ function InstallModalContent({
         vaultPath: vault.path,
         names,
         skillsOnly: true,
-        dest,
-        ...(id.trim() ? { id: id.trim() } : {}),
+        ...installTarget,
         dryRun: true,
         confirm: false,
       });
@@ -175,8 +169,7 @@ function InstallModalContent({
         vaultPath: vault.path,
         names,
         skillsOnly: true,
-        dest,
-        ...(id.trim() ? { id: id.trim() } : {}),
+        ...installTarget,
         dryRun: false,
         confirm: true,
       });
@@ -268,6 +261,7 @@ function InstallModalContent({
                   checked={destinationChoice === entry.id}
                   onChange={() => {
                     resetPreview();
+                    setSelectedPreset(null);
                     setDestinationChoice(entry.id);
                     setDest(entry.dest);
                     setId(entry.id);
@@ -288,6 +282,7 @@ function InstallModalContent({
                 checked={destinationChoice === "new"}
                 onChange={() => {
                   resetPreview();
+                  setSelectedPreset(null);
                   setDestinationChoice("new");
                   setDest("~/.agents/skills");
                   setId(uniqueTargetId(vault.targets));
@@ -307,30 +302,33 @@ function InstallModalContent({
             className="input mono"
             value={dest}
             onChange={(event) => {
+              setSelectedPreset(null);
               setDest(event.target.value);
               resetPreview();
             }}
           />
         </Field>
-        <Field label="目标 ID" hint="用于 vault.yml 与备份目录。">
+        <Field label="目标 ID" hint={selectedPreset ? "预设按实际目录复用已登记目标，预览会显示最终 ID。" : "用于 vault.yml 与备份目录。"}>
           <input
             className="input"
-            value={id}
+            value={selectedPreset && plan ? plan.targetId : id}
             onChange={(event) => {
+              setSelectedPreset(null);
               setId(event.target.value);
               resetPreview();
             }}
           />
         </Field>
-        <Field label="快速填入" hint="均未验证，请核对工具文档。">
+        <Field label="快捷预设" hint="预设对应用户级目录。文件校验完成后，可在客户端检查技能是否已发现。">
           <div className="preset-chips">
             {presets.map((preset) => (
-              <button className="preset-chip" key={preset.id} onClick={() => applyPreset(preset)}>
+              <button type="button" className="preset-chip" key={preset.id} aria-pressed={selectedPreset?.id === preset.id} onClick={() => applyPreset(preset)}>
                 <Icon name="folder" size={12} />
                 {preset.label}
               </button>
             ))}
           </div>
+          {selectedPreset?.notes ? <p className="muted-small">{selectedPreset.notes}</p> : null}
         </Field>
       </div> : null}
       {intent.mode === "skills" && chosenTarget ? (
@@ -415,6 +413,7 @@ function InstallModalContent({
               <h3>
                 {plan.slots.length} 个技能 · {result ? "已写入" : "等待确认"}
               </h3>
+              {selectedPreset ? <p className="muted-small mono">{plan.targetId} · {plan.dest}</p> : null}
             </div>
             {result ? <StatusPill tone="ok">已写入</StatusPill> : <StatusPill tone="warn">尚未写入</StatusPill>}
           </div>

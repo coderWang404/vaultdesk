@@ -24,6 +24,7 @@ mac:
     - dmg
   icon: build/icon.icns
   extendInfo:
+    LSUIElement: true
     NSHumanReadableCopyright: Copyright © 2026 coderWang404
 dmg:
   title: VaultDesk ${version}

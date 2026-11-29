@@ -1,3 +1,20 @@
+# VaultDesk v1.2.20 local build
+
+Built and accepted locally on 2026-11-29. The source is pushed to main; it is not tagged or published, so the latest public release is still [v1.2.19](https://github.com/coderWang404/vaultdesk/releases/tag/v1.2.19).
+
+This build integrates content-aware upstream check, diff, and update previews so upstream commits outside subscribed skill paths no longer trigger false "update available" badges or empty update dialogs. The packaged macOS LaunchAgent worker retains its `accessory` activation policy without adding a duplicate Dock presence. In addition, a new macOS canonical instance guard redirects launches from backup directories (`Local Builds`), Trash, or unpacked `release/mac*` bundles to `/Applications/VaultDesk.app` and hands off single-instance ownership when `/Applications/VaultDesk.app` launches over an older or non-canonical instance.
+
+Validation: workspace typecheck, 227 tests in 34 files, 12 CLI E2E scenarios, targeted desktop E2E scenarios (`closed GUI window reopens`, `headless background worker`, `manual source check`, `update dialog layout`, `renderer UX regression`), and mounted-DMG app/CLI/MCP acceptance passed. The Apple Silicon DMG is ad-hoc signed and not notarized.
+
+| Field | Value |
+| --- | --- |
+| File | release/VaultDesk-1.2.20-arm64.dmg |
+| Size | 124,938,973 bytes |
+| SHA-256 | a25ecc4b26e1e646188535a39d27fe35d0f5048427d0b6cf1499d8909c062ddd |
+| app.asar SHA-256 | f5a1cdf88e76539079d7e4a209c728ba72d11404afd85775e677c177093b00fd |
+| CLI SHA-256 | c3ba27dc4aa5f7f090cd8793d5f613870f801ba618456e40345e51bf1b212d46 |
+| Signing | Ad-hoc, not notarized |
+
 # VaultDesk v1.2.19 release
 
 Local acceptance completed on 2026-11-14. Release artifacts: [v1.2.19](https://github.com/coderWang404/vaultdesk/releases/tag/v1.2.19).

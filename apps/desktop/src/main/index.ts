@@ -21,6 +21,12 @@ import { buildAppMenu } from "./menu.js";
 import { isTrustedRendererUrl } from "./trusted-url.js";
 import { startBackgroundWorker } from "./background-sync.js";
 import { configureLaunchAgent } from "./launch-agent.js";
+import {
+  CANONICAL_MAC_APP_EXECUTABLE,
+  guiForwardArgs,
+  shouldRedirectToInstalledApp,
+  shouldRelaunchToCanonicalInstance,
+} from "./instance-guard.js";
 import { VaultReader } from "./vault-reader.js";
 import type { DirectoryDialogOptions } from "../shared/api.js";
 
@@ -49,9 +55,36 @@ if (process.env.VAULTDESK_USER_DATA) {
   app.setPath("userData", process.env.VAULTDESK_USER_DATA);
 }
 
-if (!isBackgroundWorker) {
-  const gotLock = app.requestSingleInstanceLock();
-  if (!gotLock) app.quit();
+let exitingEarly = false;
+if (
+  shouldRedirectToInstalledApp({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    isBackgroundWorker,
+    customUserData: process.env.VAULTDESK_USER_DATA,
+    currentExecPath: process.execPath,
+    userDataDir: app.getPath("userData"),
+    homeDir: os.homedir(),
+    installedExists: fs.existsSync(CANONICAL_MAC_APP_EXECUTABLE),
+  })
+) {
+  exitingEarly = true;
+  const child = spawn(CANONICAL_MAC_APP_EXECUTABLE, guiForwardArgs(process.argv), {
+    detached: true,
+    stdio: "ignore",
+  });
+  child.on("error", (error) => console.error("Could not redirect to installed VaultDesk:", error));
+  child.unref();
+  app.exit(0);
+} else if (!isBackgroundWorker) {
+  const gotLock = app.requestSingleInstanceLock({
+    execPath: process.execPath,
+    version: app.getVersion(),
+  });
+  if (!gotLock) {
+    exitingEarly = true;
+    app.quit();
+  }
 }
 
 function rendererUrl(): string {
@@ -272,7 +305,21 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
-app.on("second-instance", () => {
+app.on("second-instance", (_event, argv, _workingDirectory, additionalData) => {
+  const relaunchTarget = shouldRelaunchToCanonicalInstance({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    isBackgroundWorker,
+    customUserData: process.env.VAULTDESK_USER_DATA,
+    currentExecPath: process.execPath,
+    currentVersion: app.getVersion(),
+    incoming: additionalData,
+  });
+  if (relaunchTarget && fs.existsSync(relaunchTarget)) {
+    app.relaunch({ execPath: relaunchTarget, args: guiForwardArgs(argv) });
+    app.quit();
+    return;
+  }
   if (!isBackgroundWorker && app.isReady()) showMainWindow();
 });
 
@@ -281,6 +328,7 @@ app.on("web-contents-created", (_event, contents) => {
 });
 
 app.whenReady().then(() => {
+  if (exitingEarly) return;
   if (isBackgroundWorker) {
     if (process.platform === "darwin") app.setActivationPolicy("accessory");
     // LaunchServices may send a normal Finder/Dock reopen to this process
@@ -291,7 +339,7 @@ app.whenReady().then(() => {
       const now = Date.now();
       if (now - lastWorkerReopenAt < 750) return;
       lastWorkerReopenAt = now;
-      const guiArgs = process.argv.slice(1).filter((arg) => arg !== "--vaultdesk-background-worker");
+      const guiArgs = guiForwardArgs(process.argv);
       const child = spawn(app.getPath("exe"), guiArgs, { detached: true, stdio: "ignore" });
       child.on("error", (error) => console.error("Could not reopen VaultDesk:", error));
       child.unref();

@@ -1,3 +1,18 @@
+# v1.2.20 本地构建 QA 记录
+
+> 日期：2026-11-29。合并内容感知的上游检查/差异/更新预览、后台 LaunchAgent `accessory` 策略，并新增 macOS 规范安装路径实例守护（`instance-guard`），防止备份目录、废纸篓或未清理的构建副本劫持单实例锁。本版本在本机构建并安装，源码将推送至 `main`；未打标签，也未发布到 GitHub Releases。
+
+| 检查 | 状态 | 证据 |
+| --- | --- | --- |
+| 类型检查与单测 | 通过 | workspace typecheck；34 个测试文件，227/227 项通过；新增 `tests/instance-guard.test.ts` 覆盖重定位与接管逻辑 |
+| CLI E2E | 通过 | 12/12 场景通过 |
+| 关键桌面 E2E | 通过 | `closed GUI window reopens`、`headless background worker`、`manual source check`、`update dialog layout`、`renderer UX regression` 全部通过 |
+| 上游内容感知 | 通过 | 上游非订阅子目录提交不再触发“有更新”误报；预览与差异视图不再出现空差异列表 |
+| macOS 规范实例守护 | 通过 | 来自 `Local Builds`、废纸篓或 `release/mac*` 的误启动自动重定向到 `/Applications/VaultDesk.app`，旧版本实例在单实例交接时自动 relaunch 退出 |
+| DMG 应用、CLI、MCP | 通过 | 镜像校验、严格签名、打包应用启动、编辑持久化、独立 CLI、MCP stdio `tools/list` 验收通过 |
+
+产物：`release/VaultDesk-1.2.20-arm64.dmg`，124,938,973 bytes，SHA-256 `a25ecc4b26e1e646188535a39d27fe35d0f5048427d0b6cf1499d8909c062ddd`。安装版 `app.asar`：`f5a1cdf88e76539079d7e4a209c728ba72d11404afd85775e677c177093b00fd`；内置 CLI：`c3ba27dc4aa5f7f090cd8793d5f613870f801ba618456e40345e51bf1b212d46`。Ad-hoc 签名，未公证。
+
 # v1.2.19 本地发布 QA 记录
 
 > 日期：2026-11-14。修正工具与 MCP 的归类边界：独立 MCP 服务只在 MCP 页面展示；CLI/插件等主形态同时提供 MCP 能力时，保留在工具页并在 MCP 页提供能力视图。apihub 保持 `kind: mcp`，不再出现在普通工具列表。
